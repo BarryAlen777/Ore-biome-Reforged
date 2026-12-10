@@ -1,25 +1,22 @@
-plugins { id 'java'; id 'net.minecraftforge.gradle' version '[6.0,6.2)' }
-version = '1.4.0-r52'
-group = 'cn.blockforge.generated.orebiomereborn'
-base { archivesName = 'ore_biome_reforged' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
-minecraft { mappings channel: 'official', version: '1.20.1' }
-dependencies { minecraft 'net.minecraftforge:forge:1.20.1-47.4.0' }
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.143'
+}
+version = mod_version
+group = mod_group_id
+base { archivesName = mod_id }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+neoForge {
+    version = project.neo_version
+    runs { client { client() }; server { server(); programArgument '--nogui' } }
+    mods { "${mod_id}" { sourceSet(sourceSets.main) } }
+}
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 processResources {
-    // mod_name 就是游戏/启动器里看到的模组名，这里直接用中文「矿石生态群系」
-    def props = [mod_id: 'ore_biome_reforged', mod_name: '矿石生态群系', mod_version: project.version,
-                 minecraft_version: '1.20.1', forge_version: '47.4.0']
+    def props = [minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+                 neo_version: neo_version, loader_version_range: loader_version_range,
+                 mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version]
     inputs.properties props
     filteringCharset = 'UTF-8'
-    filesMatching('META-INF/mods.toml') { expand props }
+    filesMatching('META-INF/neoforge.mods.toml') { expand props }
 }
-jar {
-    // 告诉 Forge 这个 mod 里带了一份 Mixin 配置（按圆斑遮罩把陆地改名成矿石群系）
-    manifest {
-        attributes(['MixinConfigs': 'ore_biome_reforged.mixins.json'])
-    }
-    // MIT 协议的正文也随 jar 一起分发
-    from('LICENSE') { into 'META-INF' }
-}
-jar.finalizedBy('reobfJar')

@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 
 /**
  * 区块群系重写的钩子（主世界用的就是这一个）。
@@ -35,7 +34,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             at = @At("RETURN"),
             cancellable = true,
             require = 0)
-    private void orebiomereborn$patchBiomes(Executor executor, RandomState randomState, Blender blender,
+    private void orebiomereborn$patchBiomes(RandomState randomState, Blender blender,
             StructureManager structureManager, ChunkAccess chunk,
             CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
         // 下界的区块生成器也是 NoiseBasedChunkGenerator，所以这里必须认生成器实例：

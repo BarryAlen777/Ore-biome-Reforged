@@ -15,12 +15,12 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -84,9 +84,9 @@ public final class OreBiomeLocator {
         return Start.STARTED;
     }
 
-    public static void onServerTick(TickEvent.ServerTickEvent event) {
+    public static void onServerTick(ServerTickEvent.Post event) {
         Search search = active;
-        if (event.phase != TickEvent.Phase.END || search == null || search.level.getServer() != event.getServer()) {
+        if (search == null || search.level.getServer() != event.getServer()) {
             return;
         }
         Result result;
@@ -114,14 +114,13 @@ public final class OreBiomeLocator {
         }
     }
 
-    /** 1.20.1 从主线程调用 getChunkFuture 仍可能等待；从工作线程提交才走异步路径。 */
+    /** 从工作线程提交区块请求，避免在命令或 tick 回调里同步等待。 */
     private static CompletableFuture<LevelChunk> requestChunk(ServerLevel level, ChunkPos pos) {
         var chunks = level.getChunkSource();
         return CompletableFuture.supplyAsync(
                         () -> chunks.getChunkFuture(pos.x, pos.z, ChunkStatus.FULL, true), Util.backgroundExecutor())
                 .thenCompose(future -> future)
-                .thenApply(result -> result.left().filter(LevelChunk.class::isInstance)
-                        .map(LevelChunk.class::cast).orElse(null));
+                .thenApply(result -> result.orElse(null) instanceof LevelChunk chunk ? chunk : null);
     }
 
     /** 加载目标后重新检查脚下群系与安全条件；保留区块直到回调结束。 */

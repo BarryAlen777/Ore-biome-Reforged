@@ -8,11 +8,11 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.RegistryObject;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 注册三个自定义世界生成特性（feature type），供 data 里的
+ * 注册四个自定义世界生成特性（feature type），供 data 里的
  * configured_feature / placed_feature JSON 以 "ore_biome_reforged:xxx" 引用：
  *
  * <ul>
@@ -27,20 +27,20 @@ public final class ModFeatures {
     public static final DeferredRegister<Feature<?>> FEATURES =
             DeferredRegister.create(Registries.FEATURE, OreBiomeReborn.MOD_ID);
 
-    public static final RegistryObject<Feature<?>> CONFIGURABLE_ORE =
+    public static final DeferredHolder<Feature<?>, Feature<?>> CONFIGURABLE_ORE =
             FEATURES.register("configurable_ore",
                     () -> new ConfigurableOreFeature(OreConfiguration.CODEC, false));
 
-    public static final RegistryObject<Feature<?>> CONFIGURABLE_ORE_SURFACE =
+    public static final DeferredHolder<Feature<?>, Feature<?>> CONFIGURABLE_ORE_SURFACE =
             FEATURES.register("configurable_ore_surface",
                     () -> new ConfigurableOreFeature(OreConfiguration.CODEC, true));
 
-    public static final RegistryObject<Feature<?>> MOD_ORES =
+    public static final DeferredHolder<Feature<?>, Feature<?>> MOD_ORES =
             FEATURES.register("mod_ores",
                     () -> new ModOreFeature(NoneFeatureConfiguration.CODEC));
 
     /** 地表矿石层：把整片地表往下若干格的石头按概率换成矿石（含模组矿石）。 */
-    public static final RegistryObject<Feature<?>> DENSE_ORE_LAYER =
+    public static final DeferredHolder<Feature<?>, Feature<?>> DENSE_ORE_LAYER =
             FEATURES.register("dense_ore_layer",
                     () -> new DenseOreLayerFeature(NoneFeatureConfiguration.CODEC));
 

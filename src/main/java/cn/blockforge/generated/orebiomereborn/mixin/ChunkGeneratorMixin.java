@@ -13,7 +13,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 
 /**
  * 区块群系重写的钩子（通用版）：任何 {@code ChunkGenerator} 填完群系之后，
@@ -44,7 +43,7 @@ public abstract class ChunkGeneratorMixin {
             at = @At("RETURN"),
             cancellable = true,
             require = 0)
-    private void orebiomereborn$patchBiomes(Executor executor, RandomState randomState, Blender blender,
+    private void orebiomereborn$patchBiomes(RandomState randomState, Blender blender,
             StructureManager structureManager, ChunkAccess chunk,
             CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
         // 只有主世界的区块才改：下界/末地也用同一个区块生成器，

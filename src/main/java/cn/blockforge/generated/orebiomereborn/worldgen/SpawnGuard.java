@@ -10,10 +10,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.event.server.ServerAboutToStartEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.server.ServerLifecycleHooks;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -153,6 +153,7 @@ public final class SpawnGuard {
 
     /** 服务器数据包注册表就绪时缓存矿石群系句柄。 */
     public static void onServerAboutToStart(ServerAboutToStartEvent event) {
+        OreBiomeSettings.reload();
         cachedOreHolder = lookupOreHolder(event.getServer());
     }
 

@@ -29,12 +29,8 @@ import java.util.regex.Pattern;
 /**
  * 独立的矿石生成配置界面。
  *
- * <p>注意背景必须画在 {@link #render(GuiGraphics, int, int, float)} 里、
- * 而且在 {@code super.render(...)} 之前：1.20.1 的渲染链是
- * GameRenderer -&gt; ForgeHooksClient.drawScreen -&gt; Screen.renderWithTooltip
- * &gt; Screen.render，而 {@code Screen.render} 只遍历 renderables，
- * 根本不会调用 {@code Screen.renderBackground}。把底图画在 renderBackground
- * 里等于一帧都不画，界面会变成全透明。</p>
+ * <p>在 {@link #render(GuiGraphics, int, int, float)} 开头绘制不透明的木纹和石纹背景，
+ * 再绘制列表和按钮，避免默认菜单背景覆盖自定义面板。</p>
  *
  * <p>点击反馈做了三层，确保「点没点上」一眼就能看出来：
  * 一是原版按钮那声「咔」的点击音效；二是按钮按下后往下沉 2 像素、变暗，
@@ -43,9 +39,9 @@ import java.util.regex.Pattern;
  */
 public class OreConfigScreen extends Screen {
     private static final ResourceLocation WOOD_TEXTURE =
-            new ResourceLocation(OreBiomeReborn.MOD_ID, "textures/gui/panel_wood.png");
+            ResourceLocation.fromNamespaceAndPath(OreBiomeReborn.MOD_ID, "textures/gui/panel_wood.png");
     private static final ResourceLocation STONE_TEXTURE =
-            new ResourceLocation(OreBiomeReborn.MOD_ID, "textures/gui/panel_stone.png");
+            ResourceLocation.fromNamespaceAndPath(OreBiomeReborn.MOD_ID, "textures/gui/panel_stone.png");
 
     /** 按下动画持续多少帧（约 0.15 秒）。 */
     private static final int PRESS_FRAMES = 9;
@@ -165,11 +161,9 @@ public class OreConfigScreen extends Screen {
         this.status = "";
     }
 
-    /** 兜底：万一有别的模组显式调用背景绘制，也画同一套底图。 */
+    /** 面板自己绘制不透明背景，不让新版默认的菜单背景盖住面板。 */
     @Override
-    public void renderBackground(GuiGraphics graphics) {
-        computeLayout();
-        drawBase(graphics);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
     }
 
     @Override
@@ -586,15 +580,15 @@ public class OreConfigScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        if (mouseX >= contentX && mouseX < contentX + contentW
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY != 0 && mouseX >= contentX && mouseX < contentX + contentW
                 && mouseY >= listTop && mouseY < listBottom) {
             int visible = Math.max(1, (listBottom - listTop) / ROW_HEIGHT);
             int maxScroll = Math.max(0, currentRows().size() - visible);
-            scroll = Math.max(0, Math.min(maxScroll, scroll - (int) Math.signum(amount) * 2));
+            scroll = Math.max(0, Math.min(maxScroll, scroll - (int) Math.signum(scrollY) * 2));
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, amount);
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     /** 原版按钮那声「咔」，用来告诉玩家这一下点上了。 */
