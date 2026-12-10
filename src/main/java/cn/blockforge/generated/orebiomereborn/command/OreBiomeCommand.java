@@ -20,8 +20,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraftforge.event.RegisterCommandsEvent;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * {@code /orebiome}：矿石群系相关的几个小工具。
@@ -38,16 +43,14 @@ import java.util.Map;
  * 矿石群系只存在于主世界，所以无论你此刻站在哪个维度，查找的都是主世界里的位置。</p>
  */
 public final class OreBiomeCommand {
+    private static final long LOCATED_TTL = TimeUnit.MINUTES.toNanos(5);
+    private static final long MAX_ORIGIN_MOVEMENT_SQUARED = 128L * 128;
+    // 以当前登录的玩家对象为键，值不持有玩家或世界引用；断线或换存档不会复用旧坐标。
+    private static final Map<ServerPlayer, Located> LAST_LOCATED = new WeakHashMap<>();
+    private static final Set<ServerPlayer> PENDING = Collections.newSetFromMap(new WeakHashMap<>());
 
-    /**
-     * {@code /orebiome} 的搜索半径（方块）。圆斑本来就按网格撒出来，这个范围
-     * 足够列出最近的十几片（现在平均一万格才有一片）。片区是由遮罩直接算出来的，
-     * 不需要一格格采样，更不会为了拿地表高度去加载几万格外的区块。
-     */
-    private static final int SEARCH_RADIUS = 20000;
-
-    /** 最多检查多少个圆斑候选。列得多一点，周围是海洋时也还能摸到陆地斑。 */
-    private static final int MAX_CANDIDATES = 256;
+    private record Located(net.minecraft.resources.ResourceKey<Level> dimension, BlockPos origin,
+            BlockPos target, long time) {}
 
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("orebiome")
@@ -132,70 +135,125 @@ public final class OreBiomeCommand {
     private static int locate(CommandContext<CommandSourceStack> context, boolean teleport)
             throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
-        // 矿石群系只长在主世界：站在下界/末地时也去主世界找，报出来的坐标才有意义。
-        ServerLevel level = player.server.getLevel(Level.OVERWORLD);
-        if (level == null) {
-            level = player.serverLevel();
-        }
-        BlockPos target = OreBiomeLocator.findNearest(level, player.getBlockX(), player.getBlockZ(),
-                SEARCH_RADIUS, MAX_CANDIDATES, true);
-        // 只要世界里生成过区块，区块生成钩子就会点亮这个标记；没点亮说明钩子整条没生效。
-        // 这是判断「功能到底有没有装进去」的铁证，和这次搜索走的路径无关。
-        boolean injected = OreBiomeDiagnostics.injectionAlive();
-        if (target == null) {
-            context.getSource().sendFailure(
-                    Component.translatable("commands.orebiome.not_found", SEARCH_RADIUS));
-            sendHealth(context, injected);
+        CommandSourceStack source = context.getSource();
+        if (PENDING.contains(player)) {
+            source.sendFailure(Component.translatable("commands.orebiome.busy"));
             return 0;
         }
-        // 地表高度直接问区块生成器的噪声列，不加载区块：早先这里对几万格外的坐标调用
-        // getChunk，等于命令一敲下去就让服务端现生成一片全新地形，能卡住一两分钟。
-        int surfaceY = OreBiomeLocator.surfaceY(level, target.getX(), target.getZ());
-        BlockPos surface = new BlockPos(target.getX(), surfaceY, target.getZ());
-        double dx = surface.getX() - player.getX();
-        double dz = surface.getZ() - player.getZ();
-        long distance = Math.round(Math.sqrt(dx * dx + dz * dz));
-        if (teleport) {
-            // surfaceY 上面算出来的就是「脚底该站的那一格」（地面方块的正上方），
-            // 直接用它，人才会稳稳落在草地上，而不会悬空一格再掉下来。
-            player.teleportTo(level,
-                    surface.getX() + 0.5D, surface.getY(), surface.getZ() + 0.5D,
-                    player.getYRot(), player.getXRot());
-            context.getSource().sendSuccess(
-                    () -> Component.translatable("commands.orebiome.success",
-                            surface.getX(), surface.getZ()),
-                    false);
+        ServerLevel level = player.server.getLevel(Level.OVERWORLD);
+        BlockPos origin = BlockPos.containing(source.getPosition());
+        var dimension = source.getLevel().dimension();
+        Located previous = LAST_LOCATED.get(player);
+        if (level != null && teleport && previous != null && previous.dimension() == dimension
+                && System.nanoTime() - previous.time() < LOCATED_TTL
+                && OreBiomeLocator.distanceSquared(origin.getX(), origin.getZ(),
+                        previous.origin().getX(), previous.origin().getZ()) <= MAX_ORIGIN_MOVEMENT_SQUARED) {
+            PENDING.add(player);
+            source.sendSuccess(() -> Component.translatable("commands.orebiome.checking_landing"), false);
+            checkLanding(player, source, level, previous.target(),
+                    () -> searchLandingNear(player, source, level, previous.target()));
             return 1;
         }
-        context.getSource().sendSuccess(
-                () -> Component.translatable("commands.orebiome.found",
-                        surface.getX(), surface.getY(), surface.getZ(), distance),
-                false);
-        context.getSource().sendSuccess(
-                () -> Component.translatable("commands.orebiome.tp_hint"), false);
-        sendHealth(context, injected);
+        var request = OreBiomeLocator.start(level, origin, teleport, result -> {
+            if (!isOnline(player)) {
+                PENDING.remove(player);
+                return;
+            }
+            BlockPos target = result.position();
+            if (target == null) {
+                PENDING.remove(player);
+                sendSearchFailure(source, result, teleport
+                        ? "commands.orebiome.no_landing" : "commands.orebiome.not_found", OreBiomeLocator.SEARCH_RADIUS);
+                return;
+            }
+            if (teleport) {
+                checkLanding(player, source, level, target, () -> landingChanged(player, source));
+                return;
+            }
+            PENDING.remove(player);
+            LAST_LOCATED.put(player, new Located(dimension, origin, target, System.nanoTime()));
+            long distance = Math.round(Math.sqrt(OreBiomeLocator.distanceSquared(
+                    target.getX(), target.getZ(), origin.getX(), origin.getZ())));
+            source.sendSuccess(() -> Component.translatable("commands.orebiome.found",
+                    target.getX(), target.getY(), target.getZ(), distance), false);
+            source.sendSuccess(() -> Component.translatable("commands.orebiome.tp_hint"), false);
+        });
+        if (request != OreBiomeLocator.Start.STARTED) {
+            sendStartFailure(source, request);
+            return 0;
+        }
+        PENDING.add(player);
+        if (!teleport) LAST_LOCATED.remove(player);
+        source.sendSuccess(() -> Component.translatable("commands.orebiome.searching"), false);
         return 1;
     }
 
-    /**
-     * 报一句「群系注入到底有没有在工作」。
-     *
-     * <p>这一句是给排查用的：矿石群系没生成时，只要玩家贴出这句话，就能立刻区分是
-     * 「Mixin 整个没应用」还是「配置/数据包的问题」，不用再靠猜。</p>
-     *
-     * @param injected 这次查询过程中注入处理器有没有被调用过
-     */
-    private static void sendHealth(CommandContext<CommandSourceStack> context, boolean injected) {
-        if (!injected) {
-            context.getSource().sendFailure(Component.literal(
-                    "⚠ 群系替换没有生效：区块生成的钩子没有被触发。"
-                            + "请把这句话发给模组作者。"));
-            return;
+    private static boolean isOnline(ServerPlayer player) {
+        return player.server.getPlayerList().getPlayer(player.getUUID()) == player;
+    }
+
+    private static void searchLandingNear(ServerPlayer player, CommandSourceStack source, ServerLevel level,
+            BlockPos anchor) {
+        var request = OreBiomeLocator.startLandingNear(level, anchor, result -> {
+            if (!isOnline(player)) {
+                PENDING.remove(player);
+                return;
+            }
+            if (result.position() == null) {
+                PENDING.remove(player);
+                sendSearchFailure(source, result, "commands.orebiome.no_nearby_landing", OreBiomeLocator.LANDING_RADIUS);
+                return;
+            }
+            checkLanding(player, source, level, result.position(), () -> landingChanged(player, source));
+        });
+        if (request != OreBiomeLocator.Start.STARTED) {
+            PENDING.remove(player);
+            sendStartFailure(source, request);
         }
-        if (OreBiomeDiagnostics.replacedCount() == 0) {
-            context.getSource().sendSuccess(() -> Component.literal(
-                    "群系替换已生效，但还没替换过任何一格：可能是出生点保护圈太大，"
-                            + "或者周围都是海洋。用 /orebiome status 看详细计数。"), false);
+    }
+
+    private static void checkLanding(ServerPlayer player, CommandSourceStack source, ServerLevel level,
+            BlockPos anchor, Runnable onUnsafe) {
+        OreBiomeLocator.verifyLanding(level, anchor, target -> {
+            if (!isOnline(player)) {
+                PENDING.remove(player);
+                return;
+            }
+            if (target == null) {
+                onUnsafe.run();
+                return;
+            }
+            PENDING.remove(player);
+            player.teleportTo(level, target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D,
+                    Set.of(), player.getYRot(), player.getXRot());
+            if (player.serverLevel() != level || !player.blockPosition().equals(target)) {
+                landingChanged(player, source);
+                return;
+            }
+            source.sendSuccess(() -> Component.translatable("commands.orebiome.success",
+                    target.getX(), target.getZ()), false);
+        });
+    }
+
+    private static void landingChanged(ServerPlayer player, CommandSourceStack source) {
+        PENDING.remove(player);
+        source.sendFailure(Component.translatable("commands.orebiome.landing_changed"));
+    }
+
+    private static void sendStartFailure(CommandSourceStack source, OreBiomeLocator.Start reason) {
+        source.sendFailure(Component.translatable(reason == OreBiomeLocator.Start.BUSY
+                ? "commands.orebiome.busy" : "commands.orebiome.unavailable"));
+    }
+
+    private static void sendSearchFailure(CommandSourceStack source, OreBiomeLocator.Result result,
+            String noResultKey, int radius) {
+        if (result.failure() == OreBiomeLocator.Failure.LIMIT) {
+            source.sendFailure(Component.translatable(radius == OreBiomeLocator.LANDING_RADIUS
+                    ? "commands.orebiome.landing_limit" : "commands.orebiome.search_limit"));
+        } else if (result.failure() == OreBiomeLocator.Failure.READ_ERROR) {
+            source.sendFailure(Component.translatable("commands.orebiome.read_error"));
+        } else {
+            source.sendFailure(Component.translatable(noResultKey, radius));
         }
     }
 
@@ -245,26 +303,19 @@ public final class OreBiomeCommand {
             case LARGE -> "大";
             case HUGE -> "超大";
         };
-        if (size == OreBiomeSettings.BiomeSize.HUGE) {
-            // 超大档一片就将近两千格宽，但出斑率极低：平均要跑一万格才碰上一片
-            return label + "（片区直径约 1840 格，占全地图约 2.2%；平均一万格遇到一片）";
-        }
         int diameter = switch (size) {
             case SMALL -> 170;
             case MEDIUM -> 340;
             case LARGE -> 690;
             case HUGE -> 1840;
         };
-        // 覆盖率 = 出斑率 × 圆斑面积 ÷ 格距²，四档都按「平均一万格遇到一片」反推，
-        // 所以只有「一片多大、盖住多少地面」在变，遇到的稀罕程度是一样的。
         String coverage = switch (size) {
             case SMALL -> "0.03%";
             case MEDIUM -> "0.13%";
             case LARGE -> "0.55%";
-            case HUGE -> "2.2%";
+            case HUGE -> "0.22%";
         };
-        return label + "（片区直径约 " + diameter + " 格，占全地图约 " + coverage
-                + "；平均一万格遇到一片）";
+        return label + "（片区直径约 " + diameter + " 格，地形筛选前估算占比 " + coverage + "）";
     }
 
     private static String spawnGuardText(OreBiomeSettings settings,

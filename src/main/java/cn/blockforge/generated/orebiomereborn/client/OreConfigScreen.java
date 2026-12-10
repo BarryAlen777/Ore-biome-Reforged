@@ -237,34 +237,20 @@ public class OreConfigScreen extends Screen {
     private void drawNotes(GuiGraphics graphics) {
         if (tab == 2) {
             int noteY = listTop + 3 * ROW_HEIGHT + 16;
-            drawTitle(graphics, "密度改的是「地表往下那几格里，有多少泥土和石头变成矿石」",
-                    contentX + 2, noteY, 0xFFE5D9D0);
-            drawTitle(graphics, "稠密：往下 26 格；适中：14 格；稀疏：6 格",
-                    contentX + 2, noteY + 12, 0xFFE5D9D0);
-            drawTitle(graphics, "地表那一格用双倍换矿率（稠密约 68%、适中 32%、稀疏 12%），所以地表会露出矿石",
-                    contentX + 2, noteY + 24, 0xFFE5D9D0);
-            drawTitle(graphics, "没变成矿石的草皮和泥土会统一换成石头，地表不会留绿斑",
-                    contentX + 2, noteY + 36, 0xFFE5D9D0);
-            drawTitle(graphics, "已经生成过的区块不会变，要去没走过的新区域才看得到效果",
-                    contentX + 2, noteY + 48, 0xFFFFD080);
+            drawTitle(graphics, "更改后只对新生成的区块生效。",
+                    contentX + 2, noteY, 0xFFFFD080);
         } else if (tab == 3) {
             int noteY = listTop + 5 * ROW_HEIGHT + 16;
-            drawTitle(graphics, "保护圈以内：不长矿石群系，长的是平原、恶地这些普通地形",
+            drawTitle(graphics, "保护圈内：不会生成矿石群系",
                     contentX + 2, noteY, 0xFFE5D9D0);
-            drawTitle(graphics, "出了圈才会遇到矿石群系；遇到就有矿，不会再出现「有群系却没矿」的死地",
-                    contentX + 2, noteY + 12, 0xFFE5D9D0);
-            drawTitle(graphics, "只对之后新生成的区块生效；圈的大小随时可以在这里改",
-                    contentX + 2, noteY + 24, 0xFFFFD080);
+            drawTitle(graphics, "更改后只对新生成的区块生效",
+                    contentX + 2, noteY + 12, 0xFFFFD080);
         } else if (tab == 4) {
             int noteY = listTop + 4 * ROW_HEIGHT + 16;
-            drawTitle(graphics, "矿石片区只出现在陆地：海洋、河流、沙滩、恶地都不会有",
+            drawTitle(graphics, "矿石群系只会生成在陆地",
                     contentX + 2, noteY, 0xFFE5D9D0);
-            drawTitle(graphics, "四档都一样稀有：平均走一万格才遇到一片，和原版蘑菇岛差不多",
-                    contentX + 2, noteY + 12, 0xFFE5D9D0);
-            drawTitle(graphics, "区别只是那片有多大：小 170 / 中 340 / 大 690 / 超大 1840 格",
-                    contentX + 2, noteY + 24, 0xFFE5D9D0);
-            drawTitle(graphics, "片区外会自然回到原版群系；改完立刻生效，旧区块不会变化",
-                    contentX + 2, noteY + 36, 0xFFFFD080);
+            drawTitle(graphics, "更改后只对新生成的区块生效。",
+                    contentX + 2, noteY + 12, 0xFFFFD080);
         }
     }
 
@@ -272,7 +258,7 @@ public class OreConfigScreen extends Screen {
         return switch (working.density()) {
             case SPARSE -> "稀疏";
             case MODERATE -> "适中";
-            case DENSE -> "稠密";
+            case DENSE -> "密集";
         };
     }
 
@@ -451,21 +437,21 @@ public class OreConfigScreen extends Screen {
         } else if (tab == 2) {
             rows.add(densityRow("sparse", "稀疏：矿脉少，基本只在 0 层以上", Items.COAL_ORE));
             rows.add(densityRow("moderate", "适中：地表有一层矿石，地下矿脉较密", Items.IRON_ORE));
-            rows.add(densityRow("dense", "稠密：地表铺满矿石，最接近经典版观感", Items.DIAMOND_ORE));
+            rows.add(densityRow("dense", "密集：地表铺满矿石，大丰收", Items.DIAMOND_ORE));
         } else if (tab == 3) {
-            rows.add(spawnRow(0, "不保护：出生点旁边也能长矿石群系"));
-            rows.add(spawnRow(256, "256 格：小圈保护，走几步就出圈"));
-            rows.add(spawnRow(1000, "1000 格：推荐，出门走两三分钟"));
-            rows.add(spawnRow(2000, "2000 格：大圈保护"));
-            rows.add(spawnRow(4000, "4000 格：要跑很远才找得到群系"));
+            rows.add(spawnRow(0, "不保护：出生点旁边就是矿石群系"));
+            rows.add(spawnRow(256, "256 格：小圈保护，简单探索就可找到矿石群系"));
+            rows.add(spawnRow(1000, "1000 格：默认推荐，距离适中"));
+            rows.add(spawnRow(2000, "2000 格：大圈保护，较远距离探索就可找到矿石群系"));
+            rows.add(spawnRow(4000, "4000 格：超大圈保护，需要跑图才可能找到矿石群系"));
         } else {
-            rows.add(biomeSizeRow("small", "小：一片约 170 格宽，全图约 0.03%",
+            rows.add(biomeSizeRow("small", "小：一片约 170 格宽，估算占比 0.03%",
                     Items.STONE));
-            rows.add(biomeSizeRow("medium", "中：一片约 340 格宽（推荐），全图约 0.13%",
+            rows.add(biomeSizeRow("medium", "中：一片约 340 格宽（推荐），估算占比 0.13%",
                     Items.COBBLESTONE));
-            rows.add(biomeSizeRow("large", "大：一片约 690 格宽，全图约 0.55%",
+            rows.add(biomeSizeRow("large", "大：一片约 690 格宽，估算占比 0.55%",
                     Items.COBBLED_DEEPSLATE));
-            rows.add(biomeSizeRow("huge", "超大：一片约 1840 格宽，全图约 2.2%",
+            rows.add(biomeSizeRow("huge", "超大：一片约 1840 格宽，估算占比 0.22%",
                     Items.OBSIDIAN));
         }
         return rows;

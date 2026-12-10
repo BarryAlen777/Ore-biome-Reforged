@@ -1,10 +1,8 @@
 package cn.blockforge.generated.orebiomereborn.worldgen;
 
 import cn.blockforge.generated.orebiomereborn.config.OreBiomeSettings;
-import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -19,11 +17,8 @@ import java.util.List;
  * （那会把片区切成气候噪声尺度的碎块，档位形同虚设），而是由注入在遮罩通过后当场改名，
  * 所以直径就是半径 ×2，参数和观感一一对应。</p>
  *
- * <p><b>稀有度由出斑率决定。</b>四档现在都稀得很：小/中/大/超大的出斑率分别是
- * 0.0005 / 0.00198 / 0.0079 / 0.0175，对应覆盖率 0.03% / 0.13% / 0.55% / 2.2%，
- * 四档的平均间距都是一万格左右——和原版蘑菇岛是一个量级（蘑菇岛约占主世界陆地的
- * 0.1%）。早先的版本出斑率是 0.22（超大档 1.0），覆盖率约 15%，地图上到处是
- * 灰蒙蒙的矿区，这一版就是冲着那个问题改的。数值由 {@code sim_mask.py} 复核。</p>
+ * <p>生成和定位共用同一个出斑率：降低这个门槛只会减少候选片区，不会改变同一种子下
+ * 剩余片区的圆心、半径和边缘形状。</p>
  *
  * <p>海洋、河流、沙滩、海岸、恶地则由 {@link OreBiomeLandFilter} 按群系 ID 单独排除。</p>
  */
@@ -51,10 +46,13 @@ public final class OreBiomePatchMask {
 
     /** 当前坐标是否落在某片矿石圆斑里。只做少量算术，适合世界生成线程调用。 */
     public static boolean allows(int blockX, int blockZ) {
-        OreBiomeSettings.BiomeSize size = OreBiomeSettings.get().biomeSize();
+        return allows(blockX, blockZ, OreBiomeSettings.get().biomeSize(), SpawnGuard.worldSeed());
+    }
+
+    /** 定位的后台预筛用开始查找时记录的档位和种子，不读取服务端世界。 */
+    static boolean allows(int blockX, int blockZ, OreBiomeSettings.BiomeSize size, long seed) {
         double lattice = size.patchLatticeBlocks();
         double probability = size.patchProbability();
-        long seed = SpawnGuard.worldSeed();
 
         double x = blockX + OFFSET_X;
         double z = blockZ + OFFSET_Z;
@@ -74,10 +72,9 @@ public final class OreBiomePatchMask {
                 double jitterX = hash(ci, cj, seed ^ SALT_JITTER_X);
                 double jitterZ = hash(ci, cj, seed ^ SALT_JITTER_Z);
                 double radiusHash = hash(ci, cj, seed ^ SALT_RADIUS);
-                double centerX = (ci + 0.5D + (jitterX - 0.5D) * 0.55D) * lattice;
-                double centerZ = (cj + 0.5D + (jitterZ - 0.5D) * 0.55D) * lattice;
-                double radius = (size.patchRadiusMin()
-                        + (size.patchRadiusMax() - size.patchRadiusMin()) * radiusHash) * lattice;
+                double centerX = center(ci, lattice, jitterX);
+                double centerZ = center(cj, lattice, jitterZ);
+                double radius = radius(size, lattice, radiusHash);
 
                 double vecX = x - centerX;
                 double vecZ = z - centerZ;
@@ -97,58 +94,44 @@ public final class OreBiomePatchMask {
         return false;
     }
 
-    /**
-     * 列出离 {@code (blockX, blockZ)} 最近的若干个圆斑中心，按距离由近到远。
-     *
-     * <p>给 {@code /orebiome} 定位用。原版那套三维搜索要在几百万个采样点上
-     * 逐个查气候表，又慢又容易把服务端线程拖到看门狗报警；而片区本来就是这张
-     * 网格撒出来的，直接读网格就能瞬间列出最近的几片，快且和实际生成完全一致。</p>
-     *
-     * @param maxSearchBlocks 最远搜索距离（方块）
-     * @param limit           最多返回几个候选
-     */
-    public static List<BlockPos> nearestPatchCenters(int blockX, int blockZ,
-            int maxSearchBlocks, int limit) {
-        OreBiomeSettings.BiomeSize size = OreBiomeSettings.get().biomeSize();
+    record PatchBounds(double x, double z, double radius) {
+    }
+
+    /** 保守地圈住可能碰到搜索范围的圆斑；斑心可以在范围外，边缘仍有可能在范围内。 */
+    static List<PatchBounds> intersectingPatches(int blockX, int blockZ, int searchRadius,
+            OreBiomeSettings.BiomeSize size, long seed) {
         double lattice = size.patchLatticeBlocks();
-        double probability = size.patchProbability();
-        long seed = SpawnGuard.worldSeed();
+        int baseX = (int) Math.floor((blockX + OFFSET_X) / lattice);
+        int baseZ = (int) Math.floor((blockZ + OFFSET_Z) / lattice);
+        int reach = (int) Math.ceil(searchRadius / lattice) + 2;
 
-        double x = blockX + OFFSET_X;
-        double z = blockZ + OFFSET_Z;
-        int baseX = (int) Math.floor(x / lattice);
-        int baseZ = (int) Math.floor(z / lattice);
-        int reach = (int) Math.ceil(maxSearchBlocks / lattice) + 2;
-
-        List<double[]> spots = new ArrayList<>();
-        for (int dj = -reach; dj <= reach; dj++) {
-            for (int di = -reach; di <= reach; di++) {
-                int ci = baseX + di;
-                int cj = baseZ + dj;
-                double present = hash(ci, cj, seed ^ SALT_PRESENT);
-                if (present >= probability) {
+        List<PatchBounds> result = new ArrayList<>();
+        for (int cj = baseZ - reach; cj <= baseZ + reach; cj++) {
+            for (int ci = baseX - reach; ci <= baseX + reach; ci++) {
+                if (hash(ci, cj, seed ^ SALT_PRESENT) >= size.patchProbability()) {
                     continue;
                 }
-                double jitterX = hash(ci, cj, seed ^ SALT_JITTER_X);
-                double jitterZ = hash(ci, cj, seed ^ SALT_JITTER_Z);
-                double centerX = (ci + 0.5D + (jitterX - 0.5D) * 0.55D) * lattice;
-                double centerZ = (cj + 0.5D + (jitterZ - 0.5D) * 0.55D) * lattice;
-                double dx = centerX - x;
-                double dz = centerZ - z;
-                spots.add(new double[]{dx * dx + dz * dz, centerX, centerZ});
+                double x = center(ci, lattice, hash(ci, cj, seed ^ SALT_JITTER_X)) - OFFSET_X;
+                double z = center(cj, lattice, hash(ci, cj, seed ^ SALT_JITTER_Z)) - OFFSET_Z;
+                double bound = radius(size, lattice, hash(ci, cj, seed ^ SALT_RADIUS)) * WOBBLE_MAX_SCALE;
+                // 群系取样还可能选中相邻群系格，候选范围额外留出边缘余量。
+                double reachToEdge = searchRadius + bound + 8;
+                double dx = x - blockX;
+                double dz = z - blockZ;
+                if (dx * dx + dz * dz <= reachToEdge * reachToEdge) {
+                    result.add(new PatchBounds(x, z, bound));
+                }
             }
         }
-        spots.sort(Comparator.comparingDouble(spot -> spot[0]));
-
-        List<BlockPos> result = new ArrayList<>(Math.min(limit, spots.size()));
-        for (int i = 0; i < spots.size() && result.size() < limit; i++) {
-            double[] spot = spots.get(i);
-            result.add(new BlockPos(
-                    (int) Math.round(spot[1] - OFFSET_X),
-                    64,
-                    (int) Math.round(spot[2] - OFFSET_Z)));
-        }
         return result;
+    }
+
+    private static double center(int cell, double lattice, double jitter) {
+        return (cell + 0.5D + (jitter - 0.5D) * 0.55D) * lattice;
+    }
+
+    private static double radius(OreBiomeSettings.BiomeSize size, double lattice, double radiusHash) {
+        return (size.patchRadiusMin() + (size.patchRadiusMax() - size.patchRadiusMin()) * radiusHash) * lattice;
     }
 
     /**

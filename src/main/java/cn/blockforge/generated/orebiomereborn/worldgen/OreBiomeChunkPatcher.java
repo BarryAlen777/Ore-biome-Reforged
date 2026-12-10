@@ -87,12 +87,7 @@ public final class OreBiomeChunkPatcher {
             for (int dz = 0; dz < 4; dz++) {
                 int blockX = QuartPos.toBlock(quartX + dx);
                 int blockZ = QuartPos.toBlock(quartZ + dz);
-                if (SpawnGuard.withinProtectedRadius(blockX, blockZ)) {
-                    OreBiomeDiagnostics.protectedArea();
-                    continue;
-                }
-                if (!OreBiomePatchMask.allows(blockX, blockZ)) {
-                    OreBiomeDiagnostics.maskRejected();
+                if (!isPatchColumn(blockX, blockZ, true)) {
                     continue;
                 }
                 columnState[dx][dz] = 1;
@@ -143,7 +138,7 @@ public final class OreBiomeChunkPatcher {
                 int total = totalLayers[dx][dz];
                 if (total <= 0) {
                     columnState[dx][dz] = 0;
-                } else if ((long) landLayers[dx][dz] * 2L <= (long) total) {
+                } else if (!hasLandMajority(landLayers[dx][dz], total)) {
                     // 这一列过半是水（或整列都是水）：保持原样，不然圆斑压过河/湖会把它填成矿石群系
                     columnState[dx][dz] = 2;
                     OreBiomeDiagnostics.nonLand();
@@ -184,6 +179,23 @@ public final class OreBiomeChunkPatcher {
                 container.release();
             }
         }
+    }
+
+    /** 输入为 4 格对齐的群系列坐标；生成与定位预筛共用相同的遮罩和保护圈。 */
+    static boolean isPatchColumn(int blockX, int blockZ, boolean diagnose) {
+        if (SpawnGuard.withinProtectedRadius(blockX, blockZ)) {
+            if (diagnose) OreBiomeDiagnostics.protectedArea();
+            return false;
+        }
+        if (!OreBiomePatchMask.allows(blockX, blockZ)) {
+            if (diagnose) OreBiomeDiagnostics.maskRejected();
+            return false;
+        }
+        return true;
+    }
+
+    static boolean hasLandMajority(int landLayers, int totalLayers) {
+        return totalLayers > 0 && landLayers * 2L > totalLayers;
     }
 
     /** 取 section 的群系容器；不是 PalettedContainer（理论上不会）时返回 null。 */

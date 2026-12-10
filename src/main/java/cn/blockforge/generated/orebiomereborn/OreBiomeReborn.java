@@ -4,6 +4,7 @@ import cn.blockforge.generated.orebiomereborn.client.OreBiomeClient;
 import cn.blockforge.generated.orebiomereborn.command.OreBiomeCommand;
 import cn.blockforge.generated.orebiomereborn.config.OreBiomeSettings;
 import cn.blockforge.generated.orebiomereborn.registry.ModFeatures;
+import cn.blockforge.generated.orebiomereborn.worldgen.OreBiomeLocator;
 import cn.blockforge.generated.orebiomereborn.worldgen.SpawnGuard;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
@@ -47,6 +48,8 @@ public final class OreBiomeReborn {
 
         // forge 总线：/orebiome 命令（默认只报最近的矿石群系坐标）
         MinecraftForge.EVENT_BUS.addListener(OreBiomeCommand::register);
+        MinecraftForge.EVENT_BUS.addListener(OreBiomeLocator::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(OreBiomeLocator::onServerStopping);
         // 开服时从盘上重读一次配置（专用服务器直接改 config 文件也能生效）
         MinecraftForge.EVENT_BUS.addListener(OreBiomeReborn::onServerStarting);
         // 出生点保护要知道主世界的出生点在哪。群系挑选跑在世界生成线程上，
